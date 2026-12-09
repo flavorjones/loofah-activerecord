@@ -7,11 +7,29 @@
   "bundler": "=1.17.3"
   "sqlite3": "~> 1.3.13"
   "sprockets": "< 4"
+"5.0":
+  "sqlite3": "~> 1.3.6"
+"5.1":
+  "sqlite3": "~> 1.3"
 "5.2":
+  "sqlite3": "~> 1.3"
   "bootsnap": "> 0"
 "6.0":
+  "sqlite3": "~> 1.4"
   "bootsnap": "> 0"
+  "concurrent-ruby": "< 1.3.5" # 1.3.5 no longer requires logger, which activesupport 6.x needs
 "6.1":
+  "sqlite3": "~> 1.4"
   "bootsnap": "> 0"
+  "concurrent-ruby": "< 1.3.5" # 1.3.5 no longer requires logger, which activesupport 6.x needs
 "7.0":
+  "sqlite3": "~> 1.4"
+  "bootsnap": "> 0"
+"7.1":
+  "bootsnap": "> 0"
+"7.2":
+  "bootsnap": "> 0"
+"8.0":
+  "bootsnap": "> 0"
+"8.1":
   "bootsnap": "> 0"
