@@ -27,11 +27,4 @@ Gem::Specification.new do |spec|
   spec.rdoc_options = ["--main", "README.md"]
 
   spec.add_runtime_dependency("loofah", [">= 1.0.0"])
-
-  spec.add_development_dependency("bundler", [">= 1.2.0"])
-  spec.add_development_dependency("minitest", ["~> 5.14.2"])
-  spec.add_development_dependency("rake", ["~> 13.0"])
-  spec.add_development_dependency("rr", ["~> 3.0"])
-  spec.add_development_dependency("sqlite3", ["~> 1.4.2"])
-  spec.add_development_dependency("with_model", ["~> 2.1.5"])
 end
