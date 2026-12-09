@@ -10,7 +10,7 @@ require_relative "test/rails_test_helper"
 
 namespace :test do
   namespace :rails do
-    Loofah::RailsTests::VERSIONS.each do |version|
+    Loofah::RailsTests::ALL_VERSIONS.each do |version|
       Loofah::RailsTests::FLAVORS.each do |flavor|
         name = "#{version}-#{flavor}"
         desc "test rails #{name}"
@@ -23,7 +23,7 @@ namespace :test do
 
   desc "run all rails tests"
   task :rails do
-    Loofah::RailsTests::VERSIONS.each do |version|
+    Loofah::RailsTests::ALL_VERSIONS.each do |version|
       Loofah::RailsTests::FLAVORS.each do |flavor|
         name = "#{version}-#{flavor}"
         Rake::Task["test:rails:#{name}"].invoke

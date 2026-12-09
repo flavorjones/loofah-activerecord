@@ -7,59 +7,87 @@ module Loofah
 
     RAILS_TO_RUBY_VERSIONS = {
       "4.2" => "2.6",
+      "5.0" => "2.6",
       "5.1" => "2.7",
       "5.2" => "2.7",
       "6.0" => "2.7",
       "6.1" => "3.0",
       "7.0" => "3.1",
+      "7.1" => "3.3",
+      "7.2" => "3.4",
+      "8.0" => "3.4",
+      "8.1" => "4.0",
+      "head" => "4.0",
     }
 
     VERSIONS = %w[
       4.2.11.3
+      5.0.7.2
       5.1.7
-      5.2.6
-      6.0.4.1
-      6.1.4.1
-      7.0.1
+      5.2.8.1
+      6.0.6.1
+      6.1.7.10
+      7.0.10
+      7.1.6
+      7.2.4
+      8.0.5.2
+      8.1.4.1
     ].map { |v| Gem::Version.new(v) }
+
+    HEAD = "head"
+    ALL_VERSIONS = VERSIONS + [HEAD]
 
     TMPDIR = "tmp"
     ARTIFACTS_DIR = File.expand_path(File.join(File.dirname(__FILE__), "..", "rails_test_artifacts"))
     PIPELINE_DIR = File.expand_path(File.join(File.dirname(__FILE__), "..", ".github", "workflows"))
 
     SKIP_WEBPACK_REQUIREMENT = Gem::Requirement.new("~> 6.0")
-    SKIP_ASSET_PIPELINE_REQUIREMENT = Gem::Requirement.new("~> 7.0.pre")
+    SKIP_JAVASCRIPT_REQUIREMENT = Gem::Requirement.new(">= 7.0.pre")
+    SKIP_ASSET_PIPELINE_REQUIREMENT = Gem::Requirement.new(">= 7.0.pre")
 
     def self.test version, flavor
-      snowflakes = gem_versions_for(version)
+      generator_version = version == HEAD ? VERSIONS.last : version
+      snowflakes = gem_versions_for(generator_version)
 
       bundle_version_args = if snowflakes.key?("bundler")
                               bundler_version = Gem::Requirement.new(snowflakes["bundler"]).requirements.first.last
-                              Rake.sh "gem install bundler -v #{bundler_version}"
+                              ::Bundler.with_unbundled_env { Rake.sh "gem install bundler -v #{bundler_version}" }
                               "_#{bundler_version}_"
                             else
                               ""
                             end
 
-      dir = generate_test_app version, flavor, TMPDIR
+      rails_gem = if version == HEAD
+                    %q{gem "rails", github: "rails/rails", branch: "main"}
+                  else
+                    %Q{gem "rails", "~> #{version}"}
+                  end
 
       loofah_ar_dir = File.expand_path(File.join(File.dirname(__FILE__), ".."))
+      dir = File.join(TMPDIR, "rails-#{version}-#{flavor}")
+      FileUtils.rm_rf dir
+      FileUtils.mkdir_p dir
+
+      gemfile_contents = <<~GEM
+        source "https://rubygems.org"
+
+        #{rails_gem}
+        gem "loofah"
+        gem "loofah-activerecord", :path => "#{loofah_ar_dir}"
+      GEM
+      gemfile_contents << %Q{gem "sqlite3"\n} unless snowflakes.key?("sqlite3")
+      snowflakes.each { |name, versionspec| gemfile_contents << %Q{gem "#{name}", "#{versionspec}"\n} }
 
       Dir.chdir dir do
-        File.open("Gemfile", "w") do |gemfile|
-          gemfile.write <<~GEM
-            source "https://rubygems.org"
-
-            gem "rails", "~> #{version}"
-            gem "loofah"
-            gem "loofah-activerecord", :path => "#{loofah_ar_dir}"
-          GEM
-          gemfile.puts 'gem "sqlite3"' unless snowflakes.key?("sqlite3")
-          snowflakes.each { |name, versionspec| gemfile.puts %Q{gem "#{name}", "#{versionspec}"} }
-        end
+        File.write("Gemfile", gemfile_contents)
 
         ::Bundler.with_unbundled_env do
+          # bundler, unlike `gem install`, picks dependency versions that support this ruby
           Rake.sh "bundle #{bundle_version_args} install"
+          Rake.sh "bundle #{bundle_version_args} exec rails new . --skip-bundle --force #{rails_new_args(generator_version)}"
+          File.write("Gemfile", gemfile_contents)
+          Rake.sh "rsync -a #{ARTIFACTS_DIR}/all/ ."
+          Rake.sh "rsync -a #{ARTIFACTS_DIR}/#{flavor}/ ."
 
           FileUtils.mkdir_p "log"
 
@@ -82,34 +110,12 @@ module Loofah
       YAML.load_file(File.join(ARTIFACTS_DIR, "gem-versions.yml"))[mm] || {}
     end
 
-    def self.generate_test_app version, flavor, parent_directory
-      Dir.mkdir parent_directory unless Dir.exist? parent_directory
-      dir = "rails-#{version}-#{flavor}"
-
-      Dir.chdir parent_directory do
-        FileUtils.rm_rf dir
-
-        ::Bundler.with_unbundled_env do
-          if %x{gem list "^rails$" -v #{version} -i} =~ /false/
-            Rake.sh "gem install rails -v #{version}"
-          end
-
-          rails_new_args = [].tap do |args|
-            if SKIP_WEBPACK_REQUIREMENT.satisfied_by?(version)
-              args << "--skip-webpack-install"
-            end
-            if SKIP_ASSET_PIPELINE_REQUIREMENT.satisfied_by?(version)
-              args << "--skip-asset-pipeline"
-            end
-          end.join(" ")
-
-          Rake.sh "yes | rails _#{version}_ new #{rails_new_args} #{dir}"
-          Rake.sh "rsync -a #{ARTIFACTS_DIR}/all/ #{dir}"
-          Rake.sh "rsync -a #{ARTIFACTS_DIR}/#{flavor}/ #{dir}"
-        end
-      end
-      
-      File.join parent_directory, dir
+    def self.rails_new_args version
+      [].tap do |args|
+        args << "--skip-webpack-install" if SKIP_WEBPACK_REQUIREMENT.satisfied_by?(version)
+        args << "--skip-javascript" if SKIP_JAVASCRIPT_REQUIREMENT.satisfied_by?(version)
+        args << "--skip-asset-pipeline" if SKIP_ASSET_PIPELINE_REQUIREMENT.satisfied_by?(version)
+      end.join(" ")
     end
 
     def self.generate_github_actions_pipeline(name)
@@ -137,10 +143,10 @@ module Loofah
           unit:
             strategy:
               matrix:
-                ruby: ["2.5", "2.6", "2.7", "3.0", "3.1", "head"]
+                ruby: ["2.7", "3.0", "3.1", "3.2", "3.3", "3.4", "4.0", "head"]
             runs-on: ubuntu-latest
             steps:
-              - uses: actions/checkout@v2
+              - uses: actions/checkout@v7
               - uses: ruby/setup-ruby@v1
                 with:
                   ruby-version: ${{matrix.ruby}}
@@ -148,9 +154,9 @@ module Loofah
               - run: bundle exec rake test
       EOF
 
-      VERSIONS.each do |version|
+      ALL_VERSIONS.each do |version|
         safe_version = version.to_s.tr(".", "_")
-        short = version.segments.first(2).join(".")
+        short = version == HEAD ? HEAD : version.segments.first(2).join(".")
         ruby_version = RAILS_TO_RUBY_VERSIONS[short]
         pipeline.write(<<~EOF)
           # test rails version #{version}
@@ -158,7 +164,7 @@ module Loofah
               needs: ["unit"]
               runs-on: ubuntu-latest
               steps:
-                - uses: actions/checkout@v2
+                - uses: actions/checkout@v7
                 - uses: ruby/setup-ruby@v1
                   with:
                     ruby-version: "#{ruby_version}"
